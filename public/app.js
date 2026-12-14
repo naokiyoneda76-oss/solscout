@@ -366,7 +366,8 @@ function getPrice(payload, mint) {
 
 function watchScore({ score, scoreLow = score, scoreHigh = scoreLow, coverage, provisional }) {
   const low = coverage ? scoreLow : null;
-  return { score: low, scoreLow: low, scoreHigh: coverage ? scoreHigh : null, provisional: Boolean(provisional) };
+  return { score: low, scoreLow: low, scoreHigh: coverage ? scoreHigh : null,
+    coverage: Number.isFinite(coverage) ? coverage : null, provisional: Boolean(provisional) };
 }
 
 function saveWatch() {
@@ -379,7 +380,9 @@ function saveWatch() {
 
 function updateWatch(entry) {
   const previous = watch.find(row => row.mint === entry.mint);
-  if (previous) Object.assign(previous, entry, { previousScore: previous.score, previousPrice: previous.price });
+  if (previous) Object.assign(previous, entry, {
+    previousScore: previous.score, previousPrice: previous.price, previousCoverage: previous.coverage
+  });
   else watch.push(entry);
   saveWatch();
   renderWatch();
@@ -396,16 +399,26 @@ function renderWatch() {
     $('watch-list').replaceChildren(element('p', 'Add tokens from an investigation report.', 'muted'));
     return;
   }
-  $('watch-list').replaceChildren(table(['Token', 'Score', 'Score change', 'Price', 'Price change', 'Actions'],
-    watch.map(row => [
-      button(row.name, () => investigate(row.mint), true), scoreRange(row.scoreLow ?? row.score, row.scoreHigh),
-      delta(row.score, row.previousScore), usd(row.price), delta(row.price, row.previousPrice, true),
-      button('Remove', () => {
-        watch = watch.filter(item => item.mint !== row.mint);
-        saveWatch();
-        renderWatch();
-      }, true)
-    ])));
+  const coverageChanged = row => Number.isFinite(row.coverage) &&
+    Number.isFinite(row.previousCoverage) && row.coverage !== row.previousCoverage;
+  const coveragePercent = value => Math.round(value * 100) + '%';
+  const rows = watch.map(row => [
+    button(row.name, () => investigate(row.mint), true), scoreRange(row.scoreLow ?? row.score, row.scoreHigh),
+    delta(row.score, row.previousScore),
+    Number.isFinite(row.coverage) ? coveragePercent(row.coverage) +
+      (coverageChanged(row) ? ' (was ' + coveragePercent(row.previousCoverage) + ')' : '') : '—',
+    usd(row.price), delta(row.price, row.previousPrice, true),
+    button('Remove', () => {
+      watch = watch.filter(item => item.mint !== row.mint);
+      saveWatch();
+      renderWatch();
+    }, true)
+  ]);
+  const list = $('watch-list');
+  list.replaceChildren(table(['Token', 'Score', 'Score change', 'Coverage', 'Price', 'Price change', 'Actions'], rows));
+  if (watch.some(coverageChanged)) {
+    list.append(element('p', 'Coverage changed since the previous check for one or more tokens — a score move may reflect a change in available evidence rather than a change in risk.', 'muted'));
+  }
 }
 
 async function refreshWatch() {
@@ -432,6 +445,7 @@ async function refreshWatch() {
       const report = await api('investigate?watch=1&mint=' + encodeURIComponent(row.mint));
       if (watch.includes(row) && report.assessment.coverage && !report.steps.some(step => step.error && step.endpoint.startsWith('/onchain/'))) {
         row.previousScore = row.score;
+        row.previousCoverage = row.coverage;
         Object.assign(row, watchScore(report.assessment));
         row.assessedAt = Date.now();
       }

@@ -87,6 +87,8 @@ traders, wallet data, news, insights) are excluded by design.
   OHLCV is fetched for the top pool only. Solana RPC calls are free and spend
   zero CoinGecko credits.
 - Scout uses at most **20 CoinGecko credits per run**.
+  The budget counts every request, including new-pool discovery and each retry, and cache hits are free.
+  Once the budget is exhausted, Scout skips remaining candidates and returns the completed briefs.
 - Discover costs 4 credits on a cold cache, 0 while cached.
 - Every response goes through a TTL cache (price 60s, pools 15 min, OHLCV
   30 min, token info 6 h), persisted to disk, with in-flight request

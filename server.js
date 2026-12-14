@@ -44,15 +44,18 @@ async function investigate(mint, emit, watch = false) {
     const start = performance.now();
     let data;
     let error;
+    let budgetExhausted = false;
     try {
       data = await client.get(kind, ...args);
     } catch (cause) {
-      error = cause.upstreamStatus ? cause.message : 'Could not fetch data';
+      budgetExhausted = cause.budgetExhausted === true;
+      error = budgetExhausted ? 'Request budget exhausted' : cause.upstreamStatus ? cause.message : 'Could not fetch data';
     }
     const items = data?.data?.attributes?.ohlcv_list ?? data?.data?.attributes?.token_prices ?? data?.data;
     const count = Array.isArray(items) ? items.length : kind === 'price' ? Object.keys(items ?? {}).length : Number(Boolean(items));
     const record = { endpoint, cached: data?.meta.cached ?? false, ms: Math.round(performance.now() - start), count };
     if (error) record.error = error;
+    if (budgetExhausted) record.budgetExhausted = true;
     steps.push(record);
     emit({ type: 'step', ...record });
     return data ?? null;
@@ -100,7 +103,7 @@ async function investigate(mint, emit, watch = false) {
     assessment: assess({ info, pools, ohlcv, chain }), steps };
 }
 
-async function scout(newPools, emit) {
+async function scout(newPools, emit, budget) {
   const now = Date.now();
   const names = new Map((newPools.included ?? []).map(token => [token.id, token.attributes?.name]));
   const byMint = new Map();
@@ -117,12 +120,12 @@ async function scout(newPools, emit) {
     const age = now - Date.parse(poolCreatedAt);
     return reserve >= 5000 && age >= 0 && age <= 2 * DAY_MS;
   }).sort((a, b) => b.reserve - a.reserve).slice(0, 5);
-  emit({ type: 'candidates', candidates, budget: SCOUT_BUDGET });
+  emit({ type: 'candidates', candidates, budget: budget.limit });
 
-  let spent = 0;
+  let budgetExhausted = false;
   for (const candidate of candidates) {
     const { mint } = candidate;
-    if (spent >= SCOUT_BUDGET) {
+    if (budgetExhausted || budget.spent >= budget.limit) {
       emit({ type: 'skipped', mint, reason: 'budget' });
       continue;
     }
@@ -133,7 +136,11 @@ async function scout(newPools, emit) {
       emit({ type: 'brief-error', mint, error: 'Investigation failed' });
       continue;
     }
-    spent += report.steps.filter(step => step.endpoint.startsWith('/onchain') && step.cached === false).length;
+    if (report.steps.some(step => step.budgetExhausted)) {
+      budgetExhausted = true;
+      emit({ type: 'skipped', mint, reason: 'budget' });
+      continue;
+    }
     const attrs = report.info?.data?.attributes;
     const pool = mainPool(report.pools)?.attributes;
     const age = (Date.now() - Date.parse(pool?.pool_created_at)) / DAY_MS;
@@ -148,9 +155,9 @@ async function scout(newPools, emit) {
       liquidity: liquidity != null && liquidity !== '' && Number.isFinite(Number(liquidity)) ? Number(liquidity) : null,
       poolAgeDays: Number.isFinite(age) ? Math.round(age * 10) / 10 : null
     };
-    emit({ type: 'brief', brief, creditsSpent: spent });
+    emit({ type: 'brief', brief, creditsSpent: budget.spent });
   }
-  emit({ type: 'done', creditsSpent: spent, budget: SCOUT_BUDGET });
+  emit({ type: 'done', creditsSpent: budget.spent, budget: budget.limit });
 }
 
 const server = http.createServer(async (req, res) => {
@@ -174,17 +181,18 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, await client.get('price', mints));
     }
     if (pathname === '/api/scout') {
-      const newPools = await client.get('newPools');
-      if (req.headers.accept?.includes('application/x-ndjson')) {
-        await scout(newPools, stream(res));
-        return res.end();
-      }
-      const events = [];
-      await scout(newPools, event => events.push(event));
-      const { candidates } = events[0];
-      const { creditsSpent, budget } = events.at(-1);
-      const briefs = events.filter(event => event.type === 'brief').map(event => event.brief);
-      return json(res, 200, { candidates, briefs, creditsSpent, budget });
+      return await client.withBudget(SCOUT_BUDGET, async budget => {
+        const newPools = await client.get('newPools');
+        if (req.headers.accept?.includes('application/x-ndjson')) {
+          await scout(newPools, stream(res), budget);
+          return res.end();
+        }
+        const events = [];
+        await scout(newPools, event => events.push(event), budget);
+        const { candidates } = events[0];
+        const briefs = events.filter(event => event.type === 'brief').map(event => event.brief);
+        return json(res, 200, { candidates, briefs, creditsSpent: budget.spent, budget: budget.limit });
+      });
     }
     if (pathname === '/api/investigate') {
       const mint = (searchParams.get('mint') ?? '').trim();

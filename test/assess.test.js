@@ -146,3 +146,14 @@ test('Verified RPC authority overrides CoinGecko', () => {
   assert.equal(signal.score, signal.max);
   assert.match(signal.note, /Source: Solana RPC/);
 });
+
+test('A score range spanning moderate and low risk makes the classification uncertain', () => {
+  const result = assess({
+    info: { data: { attributes: { gt_score: 100, mint_authority: 'no', freeze_authority: 'no' } } },
+    pools: null, ohlcv: null, chain: null
+  });
+  assert.equal(result.scoreLow, 50);
+  assert.equal(result.scoreHigh, 100);
+  assert.match(result.verdict, /Moderate risk indicated/);
+  assert.match(result.verdict, /cannot be determined/);
+});

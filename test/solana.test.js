@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { assess } = require('../lib/assess');
 const { mockChain, samples } = require('../lib/mockdata');
-const { SolanaClient, buildCrossCheck, parseMintAccount, computeConcentration } = require('../lib/solana');
+const { SolanaClient, buildCrossCheck, parseMintAccount, computeConcentration, coinGeckoAuthority } = require('../lib/solana');
 
 const { mint } = samples[0];
 const owner = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
@@ -84,6 +84,65 @@ test('An active on-chain mint authority disagrees with CoinGecko', async () => {
   assert.deepEqual(check.fields[0], {
     field: 'mint_authority', coingecko: 'renounced', onchain: 'active', match: false
   });
+});
+
+test('CoinGecko authority recognizes only true, yes, and no', () => {
+  for (const value of ['unknown', 'N/A', 'false', '', null, false, 1]) {
+    assert.equal(coinGeckoAuthority(value), null);
+  }
+  assert.equal(coinGeckoAuthority('YES'), true);
+  assert.equal(coinGeckoAuthority(' No '), false);
+  assert.equal(coinGeckoAuthority(true), true);
+});
+
+test('Earlier active RPC authority keeps its deduction during an outage', async () => {
+  const fetchRpc = stubRpc(rpcResults(mintAccount(mint)));
+  let unavailable = false;
+  const fetchImpl = async (url, options) => {
+    if (unavailable) throw new Error('RPC down');
+    return fetchRpc(url, options);
+  };
+  const client = new SolanaClient({ fetchImpl });
+  const verified = await client.getChainData(mint);
+  assert.equal(verified.status, 'ok');
+  assert.equal(verified.mintAuthority, mint);
+
+  unavailable = true;
+  client.cache.clear();
+  const chain = await client.getChainData(mint);
+  assert.equal(chain.status, 'unavailable');
+  assert.deepEqual(chain.priorRpc, { mintAuthority: true, freezeAuthority: false });
+  const check = buildCrossCheck(info, chain);
+  assert.equal(check.status, 'unavailable');
+  assert.equal(check.fields[0].onchain, 'active');
+  assert.equal(check.fields[1].onchain, 'renounced');
+  const result = assess({ info, chain });
+  const mintSignal = assessment => assessment.signals.find(signal => signal.id === 'mint_authority');
+  assert.equal(mintSignal(result).score, 0);
+  assert.match(mintSignal(result).note, /Source: Solana RPC \(earlier observation; RPC currently unavailable\)/);
+  assert.equal(result.provisional, true);
+  assert.match(result.verdict, /An earlier Solana RPC observation of an active authority was retained/);
+
+  const noHistory = await new SolanaClient({ fetchImpl }).getChainData(mint);
+  assert.equal(noHistory.status, 'unavailable');
+  assert.equal(noHistory.priorRpc, undefined);
+  assert.equal(mintSignal(assess({ info, chain: noHistory })).score, 20);
+});
+
+test('Largest accounts rotate to the default public fallback after a primary failure', async () => {
+  const primary = 'https://primary.example';
+  const attempts = [];
+  const fetchRpc = stubRpc(rpcResults());
+  const client = new SolanaClient({ rpcUrl: primary, fetchImpl: async (url, options) => {
+    if (JSON.parse(options.body).method === 'getTokenLargestAccounts') {
+      attempts.push(url);
+      if (url === primary) return { ok: false, status: 503 };
+    }
+    return fetchRpc(url, options);
+  } });
+  const chain = await client.getChainData(mint);
+  assert.equal(chain.concentration?.share, .5);
+  assert.deepEqual(attempts, [primary, 'https://solana-rpc.publicnode.com']);
 });
 
 test('RPC failure leaves CoinGecko assessment available', async () => {
