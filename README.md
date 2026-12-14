@@ -15,6 +15,13 @@ signals. SolScout turns that manual checklist into an agent's job.
 > Not investment advice. Scores summarize observable on-chain/market signals
 > only.
 
+## Live demo
+
+**https://solscout-production-7b08713f.up.railway.app/** — SolScout running
+live on Railway with a real CoinGecko Demo key connected: Discover, Investigate
+and Watch all operate on live Solana data (watch for the `LIVE` badge in the
+header). No sign-up or wallet needed.
+
 ## Screenshots
 
 Captured from the live app running on real CoinGecko data.
