@@ -6,6 +6,11 @@ const { assess, mainPool } = require('./lib/assess');
 const { samples } = require('./lib/mockdata');
 
 const client = new CoinGeckoClient(process.env.COINGECKO_API_KEY, join(__dirname, '.cache'));
+const liveSamples = [
+  { name: 'Jupiter', mint: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN' },
+  { name: 'USD Coin', mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' },
+  { name: 'Bonk', mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263' }
+];
 const address = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const staticFiles = {
   '/': ['index.html', 'text/html'],
@@ -30,7 +35,7 @@ async function investigate(mint, emit, watch = false) {
     try {
       data = await client.get(kind, ...args);
     } catch (cause) {
-      error = cause.upstreamStatus ? cause.message : 'データ取得に失敗しました';
+      error = cause.upstreamStatus ? cause.message : 'Could not fetch data';
     }
     const items = data?.data?.attributes?.ohlcv_list ?? data?.data?.attributes?.token_prices ?? data?.data;
     const count = Array.isArray(items) ? items.length : kind === 'price' ? Object.keys(items ?? {}).length : Number(Boolean(items));
@@ -54,26 +59,26 @@ async function investigate(mint, emit, watch = false) {
 const server = http.createServer(async (req, res) => {
   try {
     const { pathname, searchParams } = new URL(req.url, 'http://localhost');
-    if (req.method !== 'GET') return json(res, 405, { error: 'GET のみ対応しています' });
+    if (req.method !== 'GET') return json(res, 405, { error: 'Only GET requests are supported' });
     if (pathname === '/api/health') return json(res, 200, { mode: client.mode, cacheEntries: client.cacheEntries });
     if (pathname === '/api/status') return json(res, 200, {
       hitRate: client.requests ? client.hits / client.requests : null,
-      samples: client.mode === 'mock' ? samples.map(({ mint, name }) => ({ mint, name })) : []
+      samples: client.mode === 'mock' ? samples.map(({ mint, name }) => ({ mint, name })) : liveSamples
     });
     if (pathname === '/api/discover') {
       const keys = ['trendingPools', 'newPools', 'trending', 'markets'];
       const results = await Promise.allSettled(keys.map(key => client.get(key)));
-      if (results.every(r => r.status === 'rejected')) return json(res, 502, { error: '発見データを取得できませんでした' });
+      if (results.every(r => r.status === 'rejected')) return json(res, 502, { error: 'Could not fetch discovery data' });
       return json(res, 200, Object.fromEntries(keys.map((key, i) => [key, results[i].value ?? null])));
     }
     if (pathname === '/api/price') {
       const mints = [...new Set((searchParams.get('mints') ?? '').split(','))];
-      if (mints.length > 30 || !mints.every(mint => address.test(mint))) return json(res, 400, { error: '有効なミントを1〜30件指定してください' });
+      if (mints.length > 30 || !mints.every(mint => address.test(mint))) return json(res, 400, { error: 'Specify 1 to 30 valid mint addresses' });
       return json(res, 200, await client.get('price', mints));
     }
     if (pathname === '/api/investigate') {
       const mint = (searchParams.get('mint') ?? '').trim();
-      if (!address.test(mint)) return json(res, 400, { error: 'Solana のミントアドレスを入力してください' });
+      if (!address.test(mint)) return json(res, 400, { error: 'Enter a valid Solana mint address' });
       if (req.headers.accept?.includes('application/x-ndjson')) {
         res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
         const emit = value => { if (!res.destroyed) res.write(JSON.stringify(value) + '\n'); };
@@ -88,10 +93,10 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': type + '; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
       return res.end(body);
     }
-    json(res, 404, { error: 'ページが見つかりません' });
+    json(res, 404, { error: 'Page not found' });
   } catch (error) {
     if (res.headersSent) return res.end();
-    json(res, 502, { error: error.upstreamStatus ? error.message : 'データを取得できませんでした' });
+    json(res, 502, { error: error.upstreamStatus ? error.message : 'Could not fetch data' });
   }
 });
 

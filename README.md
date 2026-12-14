@@ -15,6 +15,38 @@ signals. SolScout turns that manual checklist into an agent's job.
 > Not investment advice. Scores summarize observable on-chain/market signals
 > only.
 
+## Screenshots
+
+Captured from the live app running on real CoinGecko data.
+
+![Discover — trending and new Solana pools](screenshots/discover.png)
+
+![Investigate — due-diligence report for Bonk, with step log and signal breakdown](screenshots/investigate-report.png)
+
+![Watch — watchlist with score and price deltas](screenshots/watch.png)
+
+Demo video (2:45): https://youtu.be/nKMHvsDg5SE
+
+## How Solana is used
+
+Solana is the product's subject, end to end:
+
+- The input is a **Solana mint address**; every CoinGecko onchain call is
+  scoped to network `solana`, so token info, authorities, pools, reserves and
+  OHLCV all describe Solana DEX activity (Raydium, Orca, Meteora, PumpSwap
+  pools as returned by the API).
+- **Discover** surfaces Solana trending pools and pools created minutes ago —
+  the long tail that only exists on Solana's high-throughput DEX ecosystem.
+- The risk engine scores Solana-specific failure modes: a still-active
+  **mint authority** (supply can be inflated), a still-active **freeze
+  authority** (holder balances can be frozen), single-pool liquidity
+  concentration and pool age on Solana DEXes.
+- **Watch** re-evaluates saved Solana mints over time (price every minute from
+  cache-aware polling, full re-assessment on TTL expiry).
+
+No wallet connection or transaction signing is required: the workflow is
+read-only research over Solana onchain data served by the CoinGecko API.
+
 ## CoinGecko API usage
 
 All data comes from the CoinGecko API, and the product is deliberately designed
@@ -88,10 +120,12 @@ node server.js
 | `PORT` | HTTP port (default `8787`) |
 | `COINGECKO_API_KEY` | CoinGecko Demo API key. Get one free at https://www.coingecko.com/en/api (Demo plan). If unset, the app runs in **mock mode** with realistic sample data and shows a `MOCK DATA` badge, so the full product can be reviewed without a key. |
 
-You can also put the key in a `.env` file in the project root:
+You can also put the key in a `.env` file in the project root (see the
+included `.env.example`):
 
-```
-COINGECKO_API_KEY=your-demo-key-here
+```bash
+cp .env.example .env
+# edit .env and set COINGECKO_API_KEY
 ```
 
 The key is held server-side only and is never sent to the browser. `.env` and

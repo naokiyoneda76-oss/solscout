@@ -36,7 +36,7 @@ async function smoke() {
     assert.ok(discovery.trending.coins.length && discovery.markets.data.length);
     assert.equal(typeof discovery.markets.meta.cached, 'boolean');
 
-    const expected = [/低リスク/, /中リスク/, /高リスク/];
+    const expected = [/Low risk/, /Moderate risk/, /High risk/];
     for (const [index, sample] of samples.entries()) {
       const report = await (await get('/api/investigate?mint=' + sample.mint)).json();
       assert.equal(report.info.data.attributes.name, sample.name);

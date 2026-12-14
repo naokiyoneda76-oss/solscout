@@ -58,6 +58,7 @@ code, pre { font-family: ui-monospace, monospace; }
 #steps code { font-size: .76rem; }
 pre { overflow: auto; max-height: 420px; }
 .scroll { overflow-x: auto; }
+.scroll table { min-width: 600px; }
 table { border-collapse: collapse; width: 100%; text-align: left; }
 th, td { border-bottom: 1px solid var(--line); padding: 9px 12px 9px 0; }
 th { color: var(--muted); font-size: .8rem; white-space: nowrap; }

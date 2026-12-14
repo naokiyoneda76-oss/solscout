@@ -15,22 +15,22 @@ function fixture(index) {
   };
 }
 
-test('健全なトークンは高スコアで全項目を観測する', () => {
+test('A healthy token scores high and has all signals observed', () => {
   const result = assess(fixture(0));
   assert.ok(result.score >= 75);
   assert.equal(result.coverage, 1);
-  assert.match(result.verdict, /低リスク/);
+  assert.match(result.verdict, /Low risk/);
 });
 
-test('権限が残存し流動性が薄いトークンは高リスクになる', () => {
+test('A token with active authorities and thin liquidity is high risk', () => {
   const result = assess(fixture(2));
   assert.ok(result.score < 50);
-  assert.match(result.verdict, /高リスク/);
+  assert.match(result.verdict, /High risk/);
   assert.equal(result.signals.find(s => s.id === 'mint_authority').score, 0);
   assert.equal(result.signals.find(s => s.id === 'freeze_authority').score, 0);
 });
 
-test('CoinGecko の権限が no の場合は両方とも満点になる', () => {
+test('Both authorities earn full points when CoinGecko reports no', () => {
   const input = structuredClone(fixture(0));
   input.info.data.attributes.mint_authority = 'no';
   input.info.data.attributes.freeze_authority = 'no';
@@ -42,7 +42,7 @@ test('CoinGecko の権限が no の場合は両方とも満点になる', () => 
   }
 });
 
-test('CoinGecko の権限が yes の場合は両方とも0点になる', () => {
+test('Both authorities earn zero points when CoinGecko reports yes', () => {
   const input = structuredClone(fixture(0));
   input.info.data.attributes.mint_authority = 'yes';
   input.info.data.attributes.freeze_authority = 'yes';
@@ -54,7 +54,7 @@ test('CoinGecko の権限が yes の場合は両方とも0点になる', () => {
   }
 });
 
-test('欠損項目は観測値と得点が null になりカバー率が下がる', () => {
+test('Missing signals have null observations and points and lower coverage', () => {
   const input = fixture(0);
   delete input.info.data.attributes.mint_authority;
   input.ohlcv = null;
@@ -65,8 +65,8 @@ test('欠損項目は観測値と得点が null になりカバー率が下が�
   assert.equal(assess({}).coverage, 0);
 });
 
-test('中リスクのモックは中間のスコア帯になる', () => {
+test('The moderate-risk mock falls in the middle score band', () => {
   const result = assess(fixture(1));
   assert.ok(result.score >= 50 && result.score < 75);
-  assert.match(result.verdict, /中リスク/);
+  assert.match(result.verdict, /Moderate risk/);
 });

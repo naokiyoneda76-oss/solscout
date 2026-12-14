@@ -26,7 +26,7 @@ function usd(value) {
 
 function age(value) {
   const hours = Math.max(0, Math.floor((Date.now() - Date.parse(value)) / 3600000));
-  return Number.isFinite(hours) ? hours >= 24 ? Math.floor(hours / 24) + '日前' : hours + '時間前' : '—';
+  return Number.isFinite(hours) ? hours >= 24 ? Math.floor(hours / 24) + 'd ago' : hours + 'h ago' : '—';
 }
 
 function button(label, action, secondary = false) {
@@ -56,13 +56,13 @@ function table(headers, rows) {
 
 async function api(path, options) {
   const response = await fetch('/api/' + path, options);
-  if (!response.ok) throw new Error((await response.json()).error ?? '取得できませんでした');
+  if (!response.ok) throw new Error((await response.json()).error ?? 'Request failed');
   return options?.headers ? response : response.json();
 }
 
 async function status() {
   const data = await api('status');
-  $('hits').textContent = 'キャッシュ命中率 ' + (data.hitRate === null ? '—' : Math.round(data.hitRate * 100) + '%');
+  $('hits').textContent = 'Cache hit rate ' + (data.hitRate === null ? '—' : Math.round(data.hitRate * 100) + '%');
   $('samples').replaceChildren(...data.samples.map(t => button(t.name, () => investigate(t.mint), true)));
 }
 
@@ -91,10 +91,10 @@ function poolGroup(title, payload) {
     const mint = id?.startsWith('solana_') ? id.slice(7) : null;
     const name = payload.included?.find(token => token.id === id)?.attributes?.name;
     const card = element('article', null, 'panel');
-    card.append(element('h3', name ?? a.name ?? '名称不明'));
+    card.append(element('h3', name ?? a.name ?? 'Unknown name'));
     const list = element('dl');
-    for (const [key, value] of [['価格', usd(a.base_token_price_usd)], ['24h 出来高', usd(a.volume_usd?.h24)],
-      ['流動性', usd(a.reserve_in_usd)], ['作成経過', age(a.pool_created_at)]]) {
+    for (const [key, value] of [['Price', usd(a.base_token_price_usd)], ['24h volume', usd(a.volume_usd?.h24)],
+      ['Liquidity', usd(a.reserve_in_usd)], ['Age', age(a.pool_created_at)]]) {
       const item = element('div');
       item.append(element('dt', key), element('dd', value));
       list.append(item);
@@ -103,7 +103,7 @@ function poolGroup(title, payload) {
     if (mint) card.append(button('Investigate ↗', () => investigate(mint), true));
     grid.append(card);
   }
-  if (!grid.childElementCount) grid.append(element('p', payload ? '該当するプールはありません' : 'データを取得できませんでした', 'muted'));
+  if (!grid.childElementCount) grid.append(element('p', payload ? 'No matching pools' : 'Could not load data', 'muted'));
   return group;
 }
 
@@ -111,14 +111,14 @@ async function discover() {
   const data = await api('discover');
   const context = element('div', null, 'context-grid');
   for (const [label, items] of [
-    ['CoinGecko トレンド検索', data.trending?.coins?.slice(0, 5).map(row => row.item?.name)],
-    ['Solana エコシステム', data.markets?.data?.slice(0, 5).map(row => row.name + ' ' + usd(row.current_price))]
+    ['Trending searches on CoinGecko', data.trending?.coins?.slice(0, 5).map(row => row.item?.name)],
+    ['Solana ecosystem', data.markets?.data?.slice(0, 5).map(row => row.name + ' ' + usd(row.current_price))]
   ]) {
     const panel = element('section', null, 'panel');
     panel.append(element('h2', label), element('p', items?.filter(Boolean).join('　·　') || '—', 'muted'));
     context.append(panel);
   }
-  $('discovery').replaceChildren(poolGroup('トレンドプール', data.trendingPools), poolGroup('新規プール', data.newPools), context);
+  $('discovery').replaceChildren(poolGroup('Trending pools', data.trendingPools), poolGroup('New pools', data.newPools), context);
 }
 
 async function investigate(mint) {
@@ -148,11 +148,11 @@ async function investigate(mint) {
         const event = JSON.parse(line);
         if (event.type === 'start') {
           const row = element('li');
-          current = element('div', '取得中…', 'muted');
+          current = element('div', 'fetching…', 'muted');
           row.append(element('code', event.endpoint), current);
           $('steps').append(row);
         } else if (event.type === 'step') {
-          current.textContent = [event.count + '件', event.ms + ' ms', event.cached ? 'キャッシュ命中' : '新規取得', event.error].filter(Boolean).join(' · ');
+          current.textContent = [event.count + ' items', event.ms + ' ms', event.cached ? 'cache hit' : 'fresh fetch', event.error].filter(Boolean).join(' · ');
         } else if (event.type === 'result') {
           renderReport(event.report);
           complete = true;
@@ -161,7 +161,7 @@ async function investigate(mint) {
         if (controller.signal.aborted) break;
       }
     }
-    if (!controller.signal.aborted && !complete) throw new Error('調査結果を受信できませんでした');
+    if (!controller.signal.aborted && !complete) throw new Error('No investigation result was received');
   } catch (error) {
     if (!controller.signal.aborted) $('investigation-error').textContent = error.message;
   } finally {
@@ -186,12 +186,12 @@ function chart(ohlcv) {
   const rows = (ohlcv?.data?.attributes?.ohlcv_list ?? []).filter(row =>
     Array.isArray(row) && row.slice(0, 5).length === 5 && row.slice(0, 5).every(v => numeric(v) !== null))
     .sort((a, b) => a[0] - b[0]);
-  if (!rows.length) return element('p', '価格履歴なし', 'muted');
+  if (rows.length < 2) return element('p', 'Not enough price history yet', 'muted');
   const canvas = element('canvas');
   canvas.width = 840;
   canvas.height = 280;
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', '主要プールの時間足ローソク足。最高 ' + usd(Math.max(...rows.map(r => r[2]))) + '、最低 ' + usd(Math.min(...rows.map(r => r[3]))));
+  canvas.setAttribute('aria-label', 'Hourly candlesticks for the top pool. High ' + usd(Math.max(...rows.map(r => r[2]))) + ', low ' + usd(Math.min(...rows.map(r => r[3]))));
   const ctx = canvas.getContext('2d');
   const low = Math.min(...rows.map(r => r[3]));
   const high = Math.max(...rows.map(r => r[2]));
@@ -225,34 +225,34 @@ function renderReport(report) {
   const summary = element('section', null, 'panel');
   const scoreRow = element('div', null, 'score-row');
   const description = element('div');
-  description.append(element('p', 'スコア ' + (assessment.coverage ? assessment.score + ' / 100' : '未確認') +
-    ' · カバー率 ' + Math.round(assessment.coverage * 100) + '%'), element('p', assessment.verdict));
+  description.append(element('p', 'Score ' + (assessment.coverage ? assessment.score + ' / 100' : 'Unknown') +
+    ' · Coverage ' + Math.round(assessment.coverage * 100) + '%'), element('p', assessment.verdict));
   scoreRow.append(gauge(assessment.score, assessment.coverage), description);
-  const save = button('Watch に追加', () => {
+  const save = button('Add to Watch', () => {
     updateWatch({ mint, name, score: assessment.coverage ? assessment.score : null, price: currentPrice, assessedAt: Date.now() });
-    save.textContent = 'Watch に登録済み';
+    save.textContent = 'Added to Watch';
   });
   save.disabled = !storageKey || (!assessment.coverage && currentPrice === null);
-  summary.append(element('h2', name), element('p', '価格 ' + usd(currentPrice), 'muted'), scoreRow, save);
+  summary.append(element('h2', name), element('p', 'Price ' + usd(currentPrice), 'muted'), scoreRow, save);
 
   const signals = element('section', null, 'panel');
-  signals.append(element('h2', 'シグナル内訳'), table(['シグナル', '観測値', '得点', '判定ルール'], assessment.signals.map(signal => {
+  signals.append(element('h2', 'Signal breakdown'), table(['Signal', 'Observed value', 'Points', 'Scoring rule'], assessment.signals.map(signal => {
     const { observed, id } = signal;
     let value = observed;
-    if (observed === null) value = '未確認';
-    else if (typeof observed === 'boolean') value = observed ? '残存' : '無効';
+    if (observed === null) value = 'Unknown';
+    else if (typeof observed === 'boolean') value = observed ? 'Active' : 'Disabled';
     else if (id === 'liquidity') value = usd(observed);
     else if (id === 'concentration' || id === 'volatility') value = (observed * 100).toFixed(2) + '%';
     else value = Number(observed.toFixed(2));
     return [signal.label, value, (signal.score ?? '—') + ' / ' + signal.max, signal.note];
   })));
   const history = element('section', null, 'panel');
-  history.append(element('h2', '主要プールの価格推移 / 1時間足'), chart(ohlcv));
+  history.append(element('h2', 'Top-pool price history / 1-hour candles'), chart(ohlcv));
   const liquidity = element('section', null, 'panel');
-  liquidity.append(element('h2', 'プール一覧'), table(['プール', '流動性', '24h 出来高', '作成経過'],
+  liquidity.append(element('h2', 'Pools'), table(['Pool', 'Liquidity', '24h volume', 'Age'],
     (pools?.data ?? []).map(({ attributes: a = {} }) => [a.name, usd(a.reserve_in_usd), usd(a.volume_usd?.h24), age(a.pool_created_at)])));
   const details = element('details', null, 'panel');
-  details.append(element('summary', '根拠データ'), element('pre', JSON.stringify({ info, price, pools, ohlcv }, null, 2)));
+  details.append(element('summary', 'Source data'), element('pre', JSON.stringify({ info, price, pools, ohlcv }, null, 2)));
   $('report').replaceChildren(summary, signals, history, liquidity, details);
 }
 
@@ -264,7 +264,7 @@ function saveWatch() {
   try {
     localStorage.setItem(storageKey, JSON.stringify(watch));
   } catch {
-    $('watch-status').textContent = 'このブラウザではウォッチリストを保存できません';
+    $('watch-status').textContent = 'The watchlist could not be saved in this browser';
   }
 }
 
@@ -284,14 +284,14 @@ function delta(value, previous, percent = false) {
 
 function renderWatch() {
   if (!watch.length) {
-    $('watch-list').replaceChildren(element('p', '調査レポートからトークンを追加できます。', 'muted'));
+    $('watch-list').replaceChildren(element('p', 'Add tokens from an investigation report.', 'muted'));
     return;
   }
-  $('watch-list').replaceChildren(table(['トークン', 'スコア', 'スコア前回比', '価格', '価格前回比', '操作'],
+  $('watch-list').replaceChildren(table(['Token', 'Score', 'Score change', 'Price', 'Price change', 'Actions'],
     watch.map(row => [
       button(row.name, () => investigate(row.mint), true), row.score,
       delta(row.score, row.previousScore), usd(row.price), delta(row.price, row.previousPrice, true),
-      button('削除', () => {
+      button('Remove', () => {
         watch = watch.filter(item => item.mint !== row.mint);
         saveWatch();
         renderWatch();
@@ -302,7 +302,7 @@ function renderWatch() {
 async function refreshWatch() {
   if (!watch.length || watchRefresh) return;
   watchRefresh = true;
-  $('watch-status').textContent = 'ウォッチリストを更新中…';
+  $('watch-status').textContent = 'Updating watchlist…';
   try {
     const saved = [...watch];
     for (let i = 0; i < saved.length; i += 30) {
@@ -329,7 +329,7 @@ async function refreshWatch() {
     }
     $('watch-status').textContent = '';
   } catch {
-    $('watch-status').textContent = '一部のウォッチデータを更新できませんでした';
+    $('watch-status').textContent = 'Some watchlist data could not be updated';
   } finally {
     watchRefresh = false;
     saveWatch();
@@ -364,6 +364,6 @@ async function initialize() {
 }
 
 initialize().catch(error => {
-  $('discovery').replaceChildren(element('p', error.message, 'error'), button('再読み込み', () => location.reload(), true));
+  $('discovery').replaceChildren(element('p', error.message, 'error'), button('Reload', () => location.reload(), true));
   status().catch(() => {});
 });

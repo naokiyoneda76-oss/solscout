@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,9 +11,9 @@
   <header>
     <div class="shell masthead">
       <a class="brand" href="#discover"><span class="mark" aria-hidden="true">◈</span> SolScout</a>
-      <div class="status"><span id="mode" class="badge">接続中</span><span id="hits">キャッシュ命中率 —</span></div>
+      <div class="status"><span id="mode" class="badge">Connecting</span><span id="hits">Cache hit rate —</span></div>
     </div>
-    <nav class="shell" aria-label="メイン">
+    <nav class="shell" aria-label="Main">
       <a href="#discover" aria-current="page">Discover</a>
       <a href="#investigate">Investigate</a>
       <a href="#watch">Watch</a>
@@ -21,28 +21,28 @@
   </header>
   <main class="shell">
     <section id="discover">
-      <div class="intro"><p class="eyebrow">SOLANA / ON-CHAIN RESEARCH</p><h1>調査候補を見つける</h1><p>トレンドと新規プールから、次に調べるトークンを選択。</p></div>
-      <div id="discovery" aria-live="polite">候補を読み込み中…</div>
+      <div class="intro"><p class="eyebrow">SOLANA / ON-CHAIN RESEARCH</p><h1>Find tokens to investigate</h1><p>Choose a token to investigate from trending and new pools.</p></div>
+      <div id="discovery" aria-live="polite">Loading candidates…</div>
     </section>
     <section id="investigate" hidden>
-      <div class="intro"><p class="eyebrow">SOLANA / DUE DILIGENCE</p><h1>トークン調査</h1></div>
+      <div class="intro"><p class="eyebrow">SOLANA / DUE DILIGENCE</p><h1>Token investigation</h1></div>
       <form id="search" class="panel">
-        <label for="mint">Solana ミントアドレス</label>
-        <div class="input-row"><input id="mint" required autocomplete="off" spellcheck="false" placeholder="ミントアドレスを入力"><button type="submit">Investigate ↗</button></div>
+        <label for="mint">Solana mint address</label>
+        <div class="input-row"><input id="mint" required autocomplete="off" spellcheck="false" placeholder="Enter a mint address"><button type="submit">Investigate ↗</button></div>
         <div id="samples" class="chips"></div>
       </form>
       <p id="investigation-error" role="alert"></p>
       <div class="investigation-grid">
-        <aside class="panel"><h2>実行ログ</h2><ol id="steps" aria-live="polite"></ol></aside>
-        <div id="report" class="stack"></div>
+        <aside class="panel"><h2>Step log</h2><ol id="steps" aria-live="polite"><li class="muted">The agent's steps will appear here.</li></ol></aside>
+        <div id="report" class="stack"><p class="muted">The report will appear here. Pick a candidate on Discover, use a sample, or paste a mint address above.</p></div>
       </div>
     </section>
     <section id="watch" hidden>
-      <div class="intro"><p class="eyebrow">SOLANA / MONITORING</p><h1>ウォッチリスト</h1><p>登録したトークンの価格とスコアの前回比を確認。</p></div>
+      <div class="intro"><p class="eyebrow">SOLANA / MONITORING</p><h1>Watchlist</h1><p>Track changes in price and score for saved tokens.</p></div>
       <div id="watch-list" class="panel"></div>
       <p id="watch-status" role="status"></p>
     </section>
   </main>
-  <footer class="shell">データ出典 <a href="https://www.coingecko.com/">CoinGecko</a><span>投資助言ではありません</span></footer>
+  <footer class="shell"><span>Data by <a href="https://www.coingecko.com/">CoinGecko</a> · Not investment advice</span></footer>
 </body>
 </html>
