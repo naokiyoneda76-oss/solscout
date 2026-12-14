@@ -1,0 +1,74 @@
+:root {
+  color-scheme: dark;
+  --bg: #0b1119;
+  --panel: #111c28;
+  --line: #263748;
+  --text: #ecf4fa;
+  --muted: #9caec0;
+  --accent: #72f2c7;
+  --amber: #ffd283;
+  --red: #ff929c;
+  font: 15px/1.6 "Hiragino Kaku Gothic ProN", Meiryo, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: radial-gradient(ellipse at 78% 0%, #102c31 0%, transparent 44rem), var(--bg); color: var(--text); }
+[hidden] { display: none !important; }
+.shell { width: min(1160px, calc(100% - 40px)); margin-inline: auto; }
+header { border-bottom: 1px solid var(--line); background: #0b1119c9; }
+.masthead, nav, .status, .input-row, .chips, .section-title, footer { display: flex; align-items: center; gap: 16px; }
+.masthead { min-height: 74px; justify-content: space-between; }
+a { color: var(--accent); }
+.brand { color: var(--text); text-decoration: none; font-weight: 800; font-size: 24px; letter-spacing: -.05em; }
+.mark { color: var(--accent); margin-right: 5px; }
+.status, footer, .muted { color: var(--muted); font-size: .84rem; }
+.badge, .eyebrow { font: 700 .78rem/1.4 ui-monospace, monospace; letter-spacing: .11em; }
+.badge { border: 1px solid currentColor; border-radius: 5px; padding: 4px 8px; color: var(--amber); }
+.badge.live { color: var(--accent); }
+nav a { text-decoration: none; padding: 10px 12px; color: var(--muted); border-bottom: 2px solid transparent; }
+nav a[aria-current] { color: var(--accent); border-color: var(--accent); }
+main { min-height: 67vh; padding-bottom: 48px; }
+.intro { padding: 48px 0 26px; }
+.eyebrow { color: var(--accent); }
+h1 { font-size: clamp(2rem, 5vw, 3.6rem); line-height: 1.15; margin: 10px 0; letter-spacing: -.055em; }
+h2 { font-size: 1.13rem; margin: 0 0 14px; }
+h3 { margin: 0 0 14px; }
+p { margin: 8px 0; }
+.intro > p:last-child { color: var(--muted); }
+.card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr)); gap: 14px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 19px; min-width: 0; }
+.discovery-group { margin-bottom: 28px; }
+.context-grid, .investigation-grid { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
+.investigation-grid { grid-template-columns: minmax(240px, 1fr) minmax(0, 2.7fr); align-items: start; margin-top: 16px; }
+.stack { display: grid; gap: 14px; min-width: 0; }
+dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 18px; }
+dt { color: var(--muted); font-size: .78rem; }
+dd { margin: 0; font: 600 1rem/1.5 ui-monospace, monospace; }
+button, input { font: inherit; border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px; }
+button { background: var(--accent); color: #09251e; cursor: pointer; font-weight: 750; }
+button.secondary { background: #162733; color: var(--accent); }
+button:disabled { opacity: .65; cursor: wait; }
+button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+input { background: var(--bg); color: var(--text); flex: 1; min-width: 0; font-family: ui-monospace, monospace; }
+.input-row { margin-top: 8px; }
+.chips { flex-wrap: wrap; gap: 8px; }
+.chips:not(:empty) { margin-top: 12px; }
+#steps { padding-left: 20px; margin-bottom: 0; }
+#steps li { overflow-wrap: anywhere; margin-bottom: 14px; }
+code, pre { font-family: ui-monospace, monospace; }
+#steps code { font-size: .76rem; }
+pre { overflow: auto; max-height: 420px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; text-align: left; }
+th, td { border-bottom: 1px solid var(--line); padding: 9px 12px 9px 0; }
+th { color: var(--muted); font-size: .8rem; white-space: nowrap; }
+td { overflow-wrap: anywhere; }
+canvas { display: block; width: 100%; height: auto; }
+.gauge { width: 164px; flex: none; }
+.score-row { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.error, [role=alert] { color: var(--red); }
+footer { border-top: 1px solid var(--line); padding: 18px 0 28px; flex-wrap: wrap; }
+@media (max-width: 690px) {
+  .context-grid, .investigation-grid { grid-template-columns: 1fr; }
+  .intro { padding-top: 32px; }
+  .status { gap: 6px; flex-wrap: wrap; justify-content: end; }
+}
