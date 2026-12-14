@@ -22,6 +22,11 @@
   <main class="shell">
     <section id="discover">
       <div class="intro"><p class="eyebrow">SOLANA / ON-CHAIN RESEARCH</p><h1>Find tokens to investigate</h1><p>Choose a token to investigate from trending and new pools.</p></div>
+      <div class="discovery-group">
+        <button id="scout-button" type="button">Scout new pools</button>
+        <p id="scout-status" role="status"></p>
+        <div id="scout-results" class="card-grid"></div>
+      </div>
       <div id="discovery" aria-live="polite">Loading candidates…</div>
     </section>
     <section id="investigate" hidden>

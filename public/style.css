@@ -24,6 +24,7 @@ a { color: var(--accent); }
 .badge, .eyebrow { font: 700 .78rem/1.4 ui-monospace, monospace; letter-spacing: .11em; }
 .badge { border: 1px solid currentColor; border-radius: 5px; padding: 4px 8px; color: var(--amber); }
 .badge.live { color: var(--accent); }
+.badge.warn { display: inline-block; color: var(--amber); background: #ffd28314; }
 nav a { text-decoration: none; padding: 10px 12px; color: var(--muted); border-bottom: 2px solid transparent; }
 nav a[aria-current] { color: var(--accent); border-color: var(--accent); }
 main { min-height: 67vh; padding-bottom: 48px; }

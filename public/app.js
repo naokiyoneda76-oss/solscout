@@ -121,6 +121,82 @@ async function discover() {
   $('discovery').replaceChildren(poolGroup('Trending pools', data.trendingPools), poolGroup('New pools', data.newPools), context);
 }
 
+async function* readEvents(response) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) yield JSON.parse(line);
+    }
+    if (buffer.trim()) yield JSON.parse(buffer);
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function scoutCard(brief) {
+  const card = element('article', null, 'panel');
+  const name = brief.name || brief.mint;
+  const facts = element('dl');
+  for (const [label, value] of [
+    ['Price', usd(brief.price)],
+    ['Top-pool liquidity', usd(brief.liquidity)],
+    ['Pool age', brief.poolAgeDays == null ? '—' : brief.poolAgeDays + ' days']
+  ]) {
+    const item = element('div');
+    item.append(element('dt', label), element('dd', value));
+    facts.append(item);
+  }
+  card.append(element('h3', brief.symbol ? name + ' (' + brief.symbol + ')' : name),
+    scoreSummary(brief), facts,
+    element('p', 'Top deductions: ' + (brief.factors.join(', ') || 'None confirmed'), 'muted'),
+    button('Investigate ↗', () => investigate(brief.mint), true));
+  return card;
+}
+
+async function scout() {
+  const trigger = $('scout-button');
+  const progress = $('scout-status');
+  const results = $('scout-results');
+  const empty = 'No new pools currently pass the Scout filters (liquidity ≥ $5,000, pool age ≤ 48h).';
+  trigger.disabled = true;
+  results.replaceChildren();
+  progress.textContent = 'Finding new pools…';
+  try {
+    const response = await api('scout', { headers: { Accept: 'application/x-ndjson' } });
+    let candidateCount;
+    for await (const event of readEvents(response)) {
+      if (event.type === 'candidates') {
+        candidateCount = event.candidates.length;
+        progress.textContent = candidateCount
+          ? `Scouting ${candidateCount} candidates (budget ${event.budget} CoinGecko credits)…`
+          : empty;
+      } else if (event.type === 'brief') {
+        results.append(scoutCard(event.brief));
+      } else if (event.type === 'brief-error') {
+        results.append(element('p', 'Could not investigate ' + event.mint, 'panel muted'));
+      } else if (event.type === 'skipped') {
+        results.append(element('p', 'Scout budget reached before investigating ' + event.mint, 'panel muted'));
+      } else if (event.type === 'done') {
+        if (candidateCount === 0) results.append(element('p', empty, 'muted'));
+        progress.textContent = `Scout complete · ${event.creditsSpent} / ${event.budget} credits used`;
+        return;
+      }
+    }
+    throw new Error('Scout ended before completion');
+  } catch (error) {
+    progress.textContent = error.message;
+  } finally {
+    trigger.disabled = false;
+    status().catch(() => {});
+  }
+}
+
 async function investigate(mint) {
   location.hash = 'investigate';
   $('mint').value = mint;
@@ -136,30 +212,20 @@ async function investigate(mint) {
     const response = await api('investigate?mint=' + encodeURIComponent(mint), {
       headers: { Accept: 'application/x-ndjson' }, signal: controller.signal
     });
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = '';
-    while (!controller.signal.aborted) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += value;
-      const lines = buffer.split('\n');
-      buffer = lines.pop();
-      for (const line of lines) {
-        const event = JSON.parse(line);
-        if (event.type === 'start') {
-          const row = element('li');
-          current = element('div', 'fetching…', 'muted');
-          row.append(element('code', event.endpoint), current);
-          $('steps').append(row);
-        } else if (event.type === 'step') {
-          current.textContent = [event.count + ' items', event.ms + ' ms', event.cached ? 'cache hit' : 'fresh fetch', event.error].filter(Boolean).join(' · ');
-        } else if (event.type === 'result') {
-          renderReport(event.report);
-          complete = true;
-        }
-        if (event.type === 'step') await new Promise(resolve => setTimeout(resolve, 100));
-        if (controller.signal.aborted) break;
+    for await (const event of readEvents(response)) {
+      if (controller.signal.aborted) break;
+      if (event.type === 'start') {
+        const row = element('li');
+        current = element('div', 'fetching…', 'muted');
+        row.append(element('code', event.endpoint), current);
+        $('steps').append(row);
+      } else if (event.type === 'step') {
+        current.textContent = [event.count + ' items', event.ms + ' ms', event.cached ? 'cache hit' : 'fresh fetch', event.error].filter(Boolean).join(' · ');
+      } else if (event.type === 'result') {
+        renderReport(event.report);
+        complete = true;
       }
+      if (event.type === 'step') await new Promise(resolve => setTimeout(resolve, 100));
     }
     if (!controller.signal.aborted && !complete) throw new Error('No investigation result was received');
   } catch (error) {
@@ -169,16 +235,54 @@ async function investigate(mint) {
   }
 }
 
-function gauge(score, coverage) {
+function scoreRange(low, high) {
+  return low != null && high > low ? low + '–' + high : low ?? '—';
+}
+
+function scoreSummary(assessment) {
+  const { score, scoreLow = score, scoreHigh = scoreLow, coverage, provisional, verdict } = assessment;
+  const description = element('div');
+  const scoreText = coverage ? scoreRange(scoreLow, scoreHigh) + ' / 100' +
+    (scoreHigh > scoreLow ? ' (lower bound from confirmed evidence)' : '') : '—';
+  const line = element('p', 'Score ' + scoreText + ' · Coverage ' + Math.round(coverage * 100) + '%');
+  if (provisional) line.append(' ', element('span', 'PROVISIONAL — authority status unverified', 'badge warn'));
+  description.append(line, element('p', verdict));
+  return description;
+}
+
+function crossCheckPanel(crossCheck) {
+  const statuses = {
+    match: 'Match', mismatch: 'Mismatch', partial: 'Partial',
+    unavailable: 'Unavailable', invalid: 'Not a token mint'
+  };
+  const labels = { mint_authority: 'Mint authority', freeze_authority: 'Freeze authority', total_supply: 'Total supply' };
+  const states = { active: 'Active', renounced: 'Renounced (none)', unknown: 'Unknown' };
+  const panel = element('section', null, 'panel');
+  panel.append(element('h2', 'On-chain cross-check (Solana RPC)'),
+    element('p', 'Status: ' + statuses[crossCheck.status]),
+    table(['Field', 'CoinGecko', 'On-chain', 'Result'], crossCheck.fields.map(({ field, coingecko, onchain, match }) => [
+      labels[field], states[coingecko] ?? coingecko, states[onchain] ?? onchain,
+      match == null ? '—' : match ? 'Match' : 'Mismatch'
+    ])),
+    element('p', 'On-chain values come directly from the Solana RPC and are shown as-is; a mismatch is reported as a fact and never silently overwritten. Token account concentration counts the largest token accounts (including pool and exchange accounts) and is not the same as owner-level holder concentration.', 'muted'));
+  return panel;
+}
+
+function gauge(score, high, coverage) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 160 100');
   svg.setAttribute('class', 'gauge');
   svg.setAttribute('aria-hidden', 'true');
   const color = !coverage ? '#9caec0' : score >= 75 ? '#72f2c7' : score >= 50 ? '#ffd283' : '#ff929c';
+  const uncertainty = coverage && high > score
+    ? '<path d="M 16 84 A 64 64 0 0 1 144 84" pathLength="100" fill="none" stroke="' + color +
+      '" stroke-width="10" stroke-opacity=".35" stroke-dasharray="' + (high - score) +
+      ' 100" stroke-dashoffset="' + (-score) + '"/>'
+    : '';
   svg.innerHTML = '<path d="M 16 84 A 64 64 0 0 1 144 84" pathLength="100" fill="none" stroke="#263748" stroke-width="10"/>' +
     '<path d="M 16 84 A 64 64 0 0 1 144 84" pathLength="100" fill="none" stroke="' + color +
     '" stroke-width="10" stroke-dasharray="' + score + ' 100"/>' +
-    '<text x="80" y="78" text-anchor="middle" fill="' + color + '" font-size="36">' + (coverage ? score : '—') + '</text>';
+    uncertainty + '<text x="80" y="78" text-anchor="middle" fill="' + color + '" font-size="36">' + (coverage ? score : '—') + '</text>';
   return svg;
 }
 
@@ -219,17 +323,15 @@ function chart(ohlcv) {
 }
 
 function renderReport(report) {
-  const { mint, info, price, pools, ohlcv, assessment } = report;
+  const { mint, info, price, pools, ohlcv, assessment, chain, crossCheck } = report;
   const name = info?.data?.attributes?.name ?? mint;
   const currentPrice = getPrice(price, mint);
   const summary = element('section', null, 'panel');
   const scoreRow = element('div', null, 'score-row');
-  const description = element('div');
-  description.append(element('p', 'Score ' + (assessment.coverage ? assessment.score + ' / 100' : 'Unknown') +
-    ' · Coverage ' + Math.round(assessment.coverage * 100) + '%'), element('p', assessment.verdict));
-  scoreRow.append(gauge(assessment.score, assessment.coverage), description);
+  const { score, scoreLow = score, scoreHigh = scoreLow, coverage } = assessment;
+  scoreRow.append(gauge(coverage ? scoreLow : 0, scoreHigh, coverage), scoreSummary(assessment));
   const save = button('Add to Watch', () => {
-    updateWatch({ mint, name, score: assessment.coverage ? assessment.score : null, price: currentPrice, assessedAt: Date.now() });
+    updateWatch({ mint, name, ...watchScore(assessment), price: currentPrice, assessedAt: Date.now() });
     save.textContent = 'Added to Watch';
   });
   save.disabled = !storageKey || (!assessment.coverage && currentPrice === null);
@@ -242,7 +344,7 @@ function renderReport(report) {
     if (observed === null) value = 'Unknown';
     else if (typeof observed === 'boolean') value = observed ? 'Active' : 'Disabled';
     else if (id === 'liquidity') value = usd(observed);
-    else if (id === 'concentration' || id === 'volatility') value = (observed * 100).toFixed(2) + '%';
+    else if (id === 'concentration' || id === 'holder_concentration' || id === 'volatility') value = (observed * 100).toFixed(2) + '%';
     else value = Number(observed.toFixed(2));
     return [signal.label, value, (signal.score ?? '—') + ' / ' + signal.max, signal.note];
   })));
@@ -252,12 +354,19 @@ function renderReport(report) {
   liquidity.append(element('h2', 'Pools'), table(['Pool', 'Liquidity', '24h volume', 'Age'],
     (pools?.data ?? []).map(({ attributes: a = {} }) => [a.name, usd(a.reserve_in_usd), usd(a.volume_usd?.h24), age(a.pool_created_at)])));
   const details = element('details', null, 'panel');
-  details.append(element('summary', 'Source data'), element('pre', JSON.stringify({ info, price, pools, ohlcv }, null, 2)));
-  $('report').replaceChildren(summary, signals, history, liquidity, details);
+  details.append(element('summary', 'Source data'), element('pre', JSON.stringify({ info, price, pools, ohlcv, crossCheck, chain }, null, 2)));
+  const panels = [summary, signals];
+  if (crossCheck) panels.push(crossCheckPanel(crossCheck));
+  $('report').replaceChildren(...panels, history, liquidity, details);
 }
 
 function getPrice(payload, mint) {
   return numeric(payload?.data?.attributes?.token_prices?.[mint]);
+}
+
+function watchScore({ score, scoreLow = score, scoreHigh = scoreLow, coverage, provisional }) {
+  const low = coverage ? scoreLow : null;
+  return { score: low, scoreLow: low, scoreHigh: coverage ? scoreHigh : null, provisional: Boolean(provisional) };
 }
 
 function saveWatch() {
@@ -289,7 +398,7 @@ function renderWatch() {
   }
   $('watch-list').replaceChildren(table(['Token', 'Score', 'Score change', 'Price', 'Price change', 'Actions'],
     watch.map(row => [
-      button(row.name, () => investigate(row.mint), true), row.score,
+      button(row.name, () => investigate(row.mint), true), scoreRange(row.scoreLow ?? row.score, row.scoreHigh),
       delta(row.score, row.previousScore), usd(row.price), delta(row.price, row.previousPrice, true),
       button('Remove', () => {
         watch = watch.filter(item => item.mint !== row.mint);
@@ -300,7 +409,7 @@ function renderWatch() {
 }
 
 async function refreshWatch() {
-  if (!watch.length || watchRefresh) return;
+  if ($('watch').hidden || !watch.length || watchRefresh) return;
   watchRefresh = true;
   $('watch-status').textContent = 'Updating watchlist…';
   try {
@@ -321,9 +430,9 @@ async function refreshWatch() {
     for (const row of saved) {
       if (!watch.includes(row) || Date.now() - row.assessedAt < 900000) continue;
       const report = await api('investigate?watch=1&mint=' + encodeURIComponent(row.mint));
-      if (watch.includes(row) && report.assessment.coverage && !report.steps.some(step => step.error)) {
+      if (watch.includes(row) && report.assessment.coverage && !report.steps.some(step => step.error && step.endpoint.startsWith('/onchain/'))) {
         row.previousScore = row.score;
-        row.score = report.assessment.score;
+        Object.assign(row, watchScore(report.assessment));
         row.assessedAt = Date.now();
       }
     }
@@ -338,6 +447,7 @@ async function refreshWatch() {
   }
 }
 
+$('scout-button').addEventListener('click', scout);
 $('search').addEventListener('submit', event => {
   event.preventDefault();
   investigate($('mint').value.trim());
