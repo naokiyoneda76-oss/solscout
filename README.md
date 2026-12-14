@@ -34,7 +34,7 @@ Captured from the live app running on real CoinGecko data.
 
 ![Watch — watchlist with score and price deltas](screenshots/watch.png)
 
-Demo video (2:41): https://youtu.be/nKMHvsDg5SE
+Demo video (2:47): https://youtu.be/DbRhPlRbY-w
 
 ## How Solana is used
 
